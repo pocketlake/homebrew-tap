@@ -1,0 +1,70 @@
+name: Validate Homebrew Tap
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Ruby syntax
+        run: |
+          for file in Casks/*.rb; do
+            echo "Checking syntax: $file"
+            ruby -c "$file"
+          done
+
+      - name: Check shell script syntax
+        run: bash -n scripts/update-cask.sh
+
+      - name: Validate Cask structure
+        run: |
+          ruby -e '
+            files = Dir.glob("Casks/*.rb").sort
+            abort("No cask files found under Casks/") if files.empty?
+
+            required_patterns = {
+              "cask declaration" => /\Acask\s+"[a-z0-9-]+" do\b/,
+              "version" => /^\s+version\s+"[^"]+"/,
+              "sha256" => /^\s+sha256\s+"[0-9a-f]{64}"/,
+              "url" => /^\s+url\s+"https:\/\/github\.com\/pocketlake\//,
+              "name" => /^\s+name\s+"[^"]+"/,
+              "desc" => /^\s+desc\s+"[^"]+"/,
+              "homepage" => /^\s+homepage\s+"https:\/\/github\.com\/pocketlake\//,
+              "depends_on macos" => /^\s+depends_on\s+macos:/,
+              "app artifact" => /^\s+app\s+"[^"]+\.app"/,
+              "postflight quarantine removal" => /postflight\s+do.*?com\.apple\.quarantine.*?end/m,
+              "zap trash" => /^\s+zap\s+trash:\s+\[/,
+            }
+
+            files.each do |file|
+              content = File.read(file)
+              token = File.basename(file, ".rb")
+              unless content.start_with?("cask \"#{token}\" do")
+                abort("#{file}: cask token does not match filename (#{token})")
+              end
+              required_patterns.each do |label, pattern|
+                unless content.match?(pattern)
+                  abort("#{file}: missing required stanza (#{label})")
+                end
+              end
+              puts "OK: #{file}"
+            end
+          '
+
+      - name: Verify Casks load in Homebrew (read-only)
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          brew ruby -e '
+            require "cask/cask_loader"
+            Dir.glob("Casks/*.rb").sort.each do |path|
+              cask = Cask::CaskLoader::FromPathLoader.new(Pathname.new(path).expand_path).load(config: nil)
+              puts "Loaded #{cask.token} #{cask.version} (#{cask.sha256})"
+            end
+          '
