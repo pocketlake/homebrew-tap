@@ -7,7 +7,7 @@ on:
 
 jobs:
   validate:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -20,7 +20,11 @@ jobs:
           done
 
       - name: Check shell script syntax
-        run: bash -n scripts/update-cask.sh
+        run: |
+          for file in scripts/*.sh; do
+            echo "Checking shell syntax: $file"
+            bash -n "$file"
+          done
 
       - name: Validate Cask structure
         run: |
@@ -57,14 +61,37 @@ jobs:
             end
           '
 
-      - name: Verify Casks load in Homebrew (read-only)
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
+      - name: Verify release SHA256SUMS and DMG reachability
         run: |
-          brew ruby -e '
-            require "cask/cask_loader"
-            Dir.glob("Casks/*.rb").sort.each do |path|
-              cask = Cask::CaskLoader::FromPathLoader.new(Pathname.new(path).expand_path).load(config: nil)
-              puts "Loaded #{cask.token} #{cask.version} (#{cask.sha256})"
+          ruby -e '
+            require "open3"
+
+            files = Dir.glob("Casks/*.rb").sort
+            abort("No cask files found under Casks/") if files.empty?
+
+            files.each do |file|
+              content = File.read(file)
+              token = File.basename(file, ".rb")
+              version = content[/^\s+version\s+"([^"]+)"/, 1] || abort("#{file}: missing version")
+              sha256 = content[/^\s+sha256\s+"([0-9a-f]{64})"/, 1] || abort("#{file}: missing sha256")
+              url_tpl = content[/^\s+url\s+"([^"]+)"/, 1] || abort("#{file}: missing url")
+              dmg_url = url_tpl.gsub("\#{version}", version)
+              asset = File.basename(dmg_url)
+              sums_url = "#{File.dirname(dmg_url)}/SHA256SUMS.txt"
+
+              sums_out, sums_err, sums_st = Open3.capture3("curl", "-fsSL", "--retry", "3", "--retry-delay", "2", sums_url)
+              abort("#{file}: failed to fetch #{sums_url}: #{sums_err}") unless sums_st.success?
+
+              matched_line = sums_out.lines.find { |line| line.strip.split(/\s+/)[1] == asset }
+              abort("#{file}: asset #{asset} not listed in #{sums_url}") unless matched_line
+              expected_sha = matched_line.strip.split(/\s+/)[0]
+              if expected_sha != sha256
+                abort("#{file}: sha256 mismatch (cask=#{sha256}, release=#{expected_sha})")
+              end
+
+              _head_out, head_err, head_st = Open3.capture3("curl", "-fsSI", "-L", "--retry", "3", "--retry-delay", "2", dmg_url)
+              abort("#{file}: DMG URL unreachable (#{dmg_url}): #{head_err}") unless head_st.success?
+
+              puts "OK: #{token} #{version} (#{sha256}) verified against SHA256SUMS.txt and DMG reachable"
             end
           '

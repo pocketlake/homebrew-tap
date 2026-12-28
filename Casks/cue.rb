@@ -1,6 +1,6 @@
 cask "cue" do
-  version "2.0.0"
-  sha256 "cfac5fafdfcf3a20c931525a543e4b62bebd00aa41f8d3abb3fb17ccea3864dc"
+  version "2.0.1"
+  sha256 "24e61254c723b6f9e5c68afc153a03008252736597eea714aeb4c113b402b305"
 
   url "https://github.com/pocketlake/cue/releases/download/v#{version}/Cue-#{version}-macos-arm64.dmg"
   name "Cue"
