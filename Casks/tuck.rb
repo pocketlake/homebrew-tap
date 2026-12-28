@@ -1,6 +1,6 @@
 cask "tuck" do
-  version "0.3.2"
-  sha256 "3e0851b936c79f9adf9c236a64a5d61ebf821cd3f1e43e00aeb3a24efb2d8060"
+  version "0.3.3"
+  sha256 "6aefb54147156a9e27a56274fd8a289c224e444b6c1ff8c361685c08f3347090"
 
   url "https://github.com/pocketlake/tuck/releases/download/v#{version}/Tuck-#{version}-macos-arm64.dmg"
   name "Tuck"
